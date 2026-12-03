@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>深度贴花工具 - Depth Decal Tool</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: #1e1e24; color: #ddd; font-size: 13px;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; background: #2a2a33; border-bottom: 1px solid #111;
+    flex: 0 0 auto;
+  }
+  header .title { font-weight: bold; margin-right: 12px; color: #fff; }
+  button {
+    background: #3a3a46; color: #ddd; border: 1px solid #555;
+    border-radius: 4px; padding: 5px 12px; cursor: pointer; font-size: 13px;
+  }
+  button:hover { background: #4a4a58; }
+  button.primary { background: #2f6db3; border-color: #2f6db3; color: #fff; }
+  button.primary:hover { background: #3a80cc; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  #main { display: flex; flex: 1 1 auto; min-height: 0; }
+  #panel {
+    width: 260px; flex: 0 0 auto; background: #25252d;
+    border-right: 1px solid #111; padding: 12px; overflow-y: auto;
+  }
+  .section { margin-bottom: 18px; }
+  .section h3 {
+    font-size: 13px; color: #8ab4f8; margin-bottom: 8px;
+    border-bottom: 1px solid #3a3a46; padding-bottom: 4px;
+  }
+  .row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .row label { flex: 0 0 auto; min-width: 56px; color: #bbb; }
+  .row input[type=range] { flex: 1 1 auto; min-width: 0; }
+  .row .val { flex: 0 0 42px; text-align: right; color: #8ab4f8; font-size: 12px; }
+  .row input[type=checkbox] { margin-right: 4px; }
+  .hint { color: #888; font-size: 12px; line-height: 1.6; }
+  #decalList div {
+    padding: 4px 8px; border-radius: 4px; cursor: pointer; margin-bottom: 2px;
+    background: #30303a;
+  }
+  #decalList div.sel { background: #2f6db3; color: #fff; }
+  #canvasWrap { flex: 1 1 auto; position: relative; min-width: 0; background: #16161c; }
+  #canvasWrap canvas { display: block; }
+  #status {
+    flex: 0 0 auto; padding: 5px 12px; background: #2a2a33;
+    border-top: 1px solid #111; color: #999; font-size: 12px;
+  }
+  #eraseCursor {
+    position: absolute; display: none; border: 1px solid #ffcc44;
+    border-radius: 50%; pointer-events: none; z-index: 5;
+    box-shadow: 0 0 2px rgba(0,0,0,0.8);
+  }
+  #dropTip {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #555; font-size: 16px; pointer-events: none; text-align: center; line-height: 2;
+  }
+</style>
+</head>
+<body>
+<header>
+  <span class="title">深度贴花工具</span>
+  <button id="btnOpenImage">1. 打开图片</button>
+  <button id="btnOpenDepth">2. 打开深度图</button>
+  <button id="btnOpenDecal">3. 打开图案 PNG</button>
+  <button id="btnDemo">载入演示</button>
+  <span style="flex:1"></span>
+  <button id="btnExport" class="primary" disabled>导出成品图</button>
+</header>
+<div id="main">
+  <div id="panel">
+    <div class="section">
+      <h3>网格（由深度图生成）</h3>
+      <div class="row"><label>深度强度</label><input id="sldStrength" type="range" min="0" max="2000" value="120"><span class="val" id="valStrength"></span></div>
+      <div class="row"><label>曲率增强</label><input id="sldDetail" type="range" min="0" max="3" step="0.1" value="0"><span class="val" id="valDetail"></span></div>
+      <div class="row"><label>网格精度</label><input id="sldRes" type="range" min="64" max="512" step="32" value="256"><span class="val" id="valRes"></span></div>
+      <div class="row"><label>深度平滑</label><input id="sldBlur" type="range" min="0" max="8" step="0.5" value="1"><span class="val" id="valBlur"></span></div>
+      <div class="row"><label>大形压平</label><input id="sldFlatten" type="range" min="0" max="1" step="0.05" value="0"><span class="val" id="valFlatten"></span></div>
+      <div class="row"><label><input id="chkNormalize" type="checkbox" checked>深度归一化（用满对比度）</label></div>
+      <div class="row"><label><input id="chkInvert" type="checkbox">反转深度（白=远）</label></div>
+      <div class="row"><label><input id="chkWire" type="checkbox">显示渔网（起伏网格）</label></div>
+      <div class="row"><label><input id="chkContour" type="checkbox">显示等高线（等深线）</label></div>
+      <div class="row"><label><input id="chkDepth" type="checkbox">显示深度图（替换底图）</label></div>
+      <div class="row"><label><input id="chkCompare" type="checkbox">左右对照（左原图 / 右效果）</label></div>
+      <div class="row"><label><input id="chkShade" type="checkbox">光影预览（仅查看）</label></div>
+      <div class="row"><button id="btnFront">正面视角</button><button id="btnOblique">检查起伏</button></div>
+      <div class="row"><label><input id="chkHand" type="checkbox">抓手平移（左键拖动画布）</label></div>
+      <div class="hint">深度图越白越靠近镜头。强度=凸起的高度（像素）。<br>正面是正交视角，看不出高度差——点「检查起伏」会自动斜视并打开光影和渔网。</div>
+    </div>
+    <div class="section">
+      <h3>图案</h3>
+      <div id="decalList"></div>
+      <div class="row"><label>大小</label><input id="sldSize" type="range" min="20" max="1200" value="200"><span class="val" id="valSize"></span></div>
+      <div class="row"><label>旋转</label><input id="sldRot" type="range" min="-180" max="180" value="0"><span class="val" id="valRot"></span></div>
+      <div class="row"><label>包裹强度</label><input id="sldWrap" type="range" min="0" max="100" value="100"><span class="val" id="valWrap"></span></div>
+      <div class="row"><label>投影深度</label><input id="sldProj" type="range" min="10" max="1200" value="300"><span class="val" id="valProj"></span></div>
+      <div class="row"><label>透明度</label><input id="sldOpacity" type="range" min="10" max="100" value="100"><span class="val" id="valOpacity">100%</span></div>
+      <div class="row"><label><input id="chkErase" type="checkbox">橡皮擦（左键擦图案）</label></div>
+      <div class="row"><label>橡皮大小</label><input id="sldErase" type="range" min="2" max="80" value="20"><span class="val" id="valErase">20</span></div>
+      <div class="row">
+        <button id="btnAddDecal">＋再贴一个</button>
+        <button id="btnDelDecal">删除选中</button>
+      </div>
+      <div class="row">
+        <button id="btnLockDecal">确定（固定现有图案）</button>
+        <button id="btnUnlockDecal">解锁选中</button>
+      </div>
+      <div class="hint">包裹强度：100% 时图案按表面弧长贴合，靠近轮廓边缘会自然压缩弯曲；0% 为纯投影（正面看像平面贴图）。<br>投影深度：贴花从表面向里/外穿透的范围。图案跨过很深褶皱时被切断就调大。</div>
+    </div>
+    <div class="section">
+      <h3>操作</h3>
+      <div class="hint">
+        左键拖动：移动选中的图案<br>
+        勾选橡皮擦后：左键在图案上拖动=擦除该处像素<br>
+        中键拖动 / 起用抓手后左键拖动：平移画布<br>
+        右键拖动：旋转视角（看贴合效果）<br>
+        滚轮：缩放<br>
+        点击网格空白处：把图案放到那里
+      </div>
+    </div>
+  </div>
+  <div id="canvasWrap">
+    <div id="eraseCursor"></div>
+    <div id="dropTip">把「图片」拖进来开始<br>（也可以点左上角按钮打开；深度图请用按钮 2 打开）</div>
+  </div>
+</div>
+<div id="status">就绪。深度图可用 Depth Anything 等预处理器生成（见 README 与 make_depth.py）。</div>
+<input type="file" id="fileImage" accept="image/*" hidden>
+<input type="file" id="fileDepth" accept="image/*" hidden>
+<input type="file" id="fileDecal" accept="image/png,image/webp" hidden>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="vendor/DecalGeometry.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
